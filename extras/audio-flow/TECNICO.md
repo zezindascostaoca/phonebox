@@ -33,6 +33,7 @@ Se ninguém atende no pipe, o processo que acabou de abrir assume esse papel e c
 | `audio-flow-mix.exe` | O copiador compilado na instalação; fica fora do git |
 | `audio-flow.vbs` | Abre o programa principal sem janela de console |
 | `settings.mjs` | Lê e grava as configurações do PhoneBox |
+| `instalar-tudo.cmd` / `instalar-tudo.ps1` | Instala ou atualiza o PhoneBox oficial, os programas necessários e este add-on |
 | `install.mjs` / `instalar.cmd` | Instala ou atualiza |
 | `uninstall.mjs` / `desinstalar.cmd` | Remove |
 | `audio-flow.test.mjs` | Testes da lógica |

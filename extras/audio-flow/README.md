@@ -4,7 +4,15 @@ Add-on para Windows: liga entradas, aplicativos e saídas de áudio arrastando s
 
 Testado com o PhoneBox 0.11.8 no Windows 11. Como funciona por dentro: [TECNICO.md](TECNICO.md).
 
-## Instalar
+## Instalar tudo de uma vez
+
+Abra `instalar-tudo.cmd`. Basta esse arquivo: ele baixa e instala o PhoneBox oficial, o Node.js, o SoundVolumeView e o
+Fluxo de áudio, e pula o Node.js e o SoundVolumeView se já existirem. Abrir de novo atualiza ou conserta; as configurações
+e as ligações são mantidas. O PhoneBox fecha e abre durante a instalação.
+
+O PhoneBox continua sendo o oficial, baixado do projeto original, e recebe as atualizações dele normalmente.
+
+## Instalar só o Fluxo de áudio
 
 1. Instale o Node.js 22 ou mais novo: https://nodejs.org
 2. Instale o SoundVolumeView: `winget install NirSoft.SoundVolumeView`
