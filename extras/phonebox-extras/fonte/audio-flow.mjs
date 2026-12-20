@@ -1,20 +1,14 @@
-// Audio routing for the PhoneBox "audio-flow" Custom HTML widget.
-// node audio-flow.mjs <value>: 0 = just watch, else op*1e10 + from*1e5 + to (op 1 = connect, 2 = disconnect,
+// Audio connections: inputs, applications and outputs of Windows, for the "Fluxo de áudio" page.
+// A command is a number from the panel: op*1e10 + from*1e5 + to (op 1 = connect, 2 = disconnect,
 // 3 = volume, with the percentage as thousandths: .057 = 57%, 4 = show `from` above `to`, or last when that is 0,
 // 5 = make `from` the default device, or for `to` 2 the default communications device,
-// 6 = disable `from` in Windows, 7 = enable it).
-// The first process keeps running: it pushes the state to the panel and runs the routes later processes hand it.
+// 6 = disable `from` in Windows, 7 = enable it), or an object with names from the API (see toValue).
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import net from 'node:net';
-import { dirname, join, win32 } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join, win32 } from 'node:path';
 
-const PIPE = '\\\\.\\pipe\\phonebox-audio-flow';
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SAVED = join(HERE, 'state.json');
-const MIXER = 'audio-flow-mix.exe';
+const MIXER = 'phonebox-native.exe';
 const LISTEN = '{24dbb0fc-9311-4b3d-9cf0-18ff155639d4}';
 const CAPTURE = 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Capture';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,7 +24,7 @@ const feedOf = (outs, mic) => mic && isCable(mic) ? outs.filter((o) => o.sub ===
  * rows: SoundVolumeView's list; listens: capture device id -> render device id ('' = default output).
  * saved: what Windows cannot hold itself. off: "app|device" pairs kept muted; outs and mics: app -> the device it was given, which is
  * what counts while it is silent (Windows still lists the one it used last); bus: app -> the virtual cable it records from
- * instead of a real input; copies: {from, to, via, vol} made by audio-flow-mix.exe (via: the output that feeds the app's cable).
+ * instead of a real input; copies: {from, to, via, vol} made by phonebox-native.exe (via: the output that feeds the app's cable).
  */
 export function buildState(rows, listens = {}, saved = nothing()) {
   const used = new Set();
@@ -297,30 +291,39 @@ export const heldFor = (s, saved, d) => s.app.find((a) => (d.dir === 'Capture' &
 const isVolume = (value) => Math.floor(value / 1e10) === 3;
 export const parseVolume = (value) => ({ from: Math.floor(value / 1e5) % 1e5, to: Math.floor(value % 1e5), volume: Math.round(value % 1 * 1000) });
 
-/** Ends the copy of this program that runs from this folder, and with it the audio copier. */
-export async function stop() {
-  const list = (await run('powershell.exe', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"])).toString();
-  for (const line of list.split(/\r?\n/)) {
-    const pid = Number(line.split(' ')[0]);
-    if (!pid || pid === process.pid || !line.toLowerCase().includes(join(HERE, 'audio-flow.mjs').toLowerCase())) continue;
-    process.kill(pid);
-    for (let i = 0; i < 100; i++) { try { process.kill(pid, 0); } catch { break; } await sleep(50); }
-  }
+const VERBS = { ligar: 1, remover: 2, volume: 3, padrao: 5, comunicacao: 5, desativar: 6, ativar: 7 };
+/** {acao, de, para, volume} with names or numbers of blocks, as the API takes it, to the panel's number. */
+export function toValue(s, c) {
+  if (!Object.hasOwn(VERBS, c.acao)) throw new Error('acao deve ser: ' + Object.keys(VERBS).join(', '));
+  const op = VERBS[c.acao];
+  const find = (field, list) => {
+    const want = String(c[field] ?? '').trim().toLowerCase();
+    const found = list.filter((x) => want && [x.id, x.name, x.sub, x.exe].some((n) => n !== undefined && String(n).toLowerCase() === want));
+    if (found.length === 1) return found[0];
+    const show = (l) => l.map((x) => `${x.id} = ${x.sub ? x.sub + ' / ' : ''}${x.name}`).join('; ');
+    throw new Error(found.length ? `"${field}" serve para mais de um, use o número: ${show(found)}` : `"${field}" não encontrado. Existem: ${show(list)}`);
+  };
+  if (op > 4) return op * 1e10 + find('de', op === 7 ? s.more : [...s.in, ...s.out]).id * 1e5 + (c.acao === 'padrao' ? 1 : c.acao === 'comunicacao' ? 2 : 0);
+  const from = find('de', [...s.in, ...s.app]), to = find('para', s.app.includes(from) ? s.out : [...s.app, ...s.out]);
+  if (op === 3 && !(Number.isInteger(c.volume) && c.volume >= 0 && c.volume <= 100)) throw new Error('volume deve ser um número inteiro de 0 a 100');
+  return op * 1e10 + from.id * 1e5 + to.id + (op === 3 ? c.volume / 1000 : 0);
 }
 
-export function findTool() {
+function findTool() {
   const root = join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Packages');
   const dir = readdirSync(root).find((d) => d.startsWith('NirSoft.SoundVolumeView'));
   if (!dir) throw new Error('SoundVolumeView não está instalado. Rode: winget install NirSoft.SoundVolumeView');
   return join(root, dir, 'SoundVolumeView.exe');
 }
 
-async function main(first) {
-  const tool = findTool();
-  let saved = existsSync(SAVED) ? { ...nothing(), ...JSON.parse(readFileSync(SAVED, 'utf8')) } : nothing();
-  const save = (next) => { saved = next; writeFileSync(SAVED, JSON.stringify(saved, null, 1)); };
+export default function audioFlow(ctx) {
+  const file = join(ctx.data, 'audio-flow.json');
+  let tool = '';
+  let saved = existsSync(file) ? { ...nothing(), ...JSON.parse(readFileSync(file, 'utf8')) } : nothing();
+  const save = (next) => { saved = next; writeFileSync(file, JSON.stringify(saved, null, 1)); };
   let current = null;
   const read = async () => {
+    tool ||= findTool();
     // only these values: reading all of a device's properties takes seconds for some virtual cables
     const [list, found] = await Promise.all([run(tool, ['/sjson', '', '/ShowDisabledDevices', '1']),
       run('reg.exe', ['query', CAPTURE, '/s', '/v', '/f', LISTEN]).catch((e) => { if (e.code === 1) return ''; throw e; })]); // 1 = none found
@@ -334,7 +337,7 @@ async function main(first) {
     const line = links.join('\t');
     if (line === mixing || (!line && !mixer)) return;
     if (!mixer) {
-      const p = mixer = spawn(join(HERE, MIXER), { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+      const p = mixer = spawn(ctx.helper, ['mix'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
       const gone = () => { if (mixer === p) { mixer = null; mixing = ''; } }; // the next look starts it again
       p.on('error', (e) => { say('Falhou: ' + e.message); gone(); });
       p.on('exit', gone);
@@ -345,18 +348,14 @@ async function main(first) {
     mixer.stdin.write(line + '\n');
   };
   const say = (text) => { msg = text; seq = Date.now(); };
-  let msg = '', seq = Date.now(), last = '', sentAt = 0, failures = 0;
-  const push = async (state) => {
-    const view = (x) => ({ id: x.id, name: x.name, sub: x.sub, def: x.def, com: x.com });
-    const body = JSON.stringify({ in: state.in.map(view), app: state.app.map(view), out: state.out.map(view),
-      more: state.more.map((x) => ({ id: x.id, name: x.name, sub: x.sub, k: x.dir === 'Render' ? 'out' : 'in' })), edges: state.edges.map((e) => [e.a.id, e.b.id, e.vol === null ? null : Math.round(e.vol), e.whole ? 1 : 0]), msg, seq });
-    if (body === last && Date.now() - sentAt < 20000) return;
-    const port = JSON.parse(readFileSync(join(process.env.APPDATA, 'PhoneBox', 'config.json'), 'utf8').replace(/^\uFEFF/, '')).port || 8765;
-    const r = await fetch(`http://127.0.0.1:${port}/api/push/audio-flow?ttl=60`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout(5000) });
-    if (!r.ok) throw new Error('PhoneBox: HTTP ' + r.status);
-    last = body; sentAt = Date.now();
+  let msg = '', seq = Date.now();
+  const view = (state) => {
+    const item = (x) => ({ id: x.id, name: x.name, sub: x.sub, def: x.def, com: x.com });
+    return { in: state.in.map(item), app: state.app.map(item), out: state.out.map(item),
+      more: state.more.map((x) => ({ id: x.id, name: x.name, sub: x.sub, k: x.dir === 'Render' ? 'out' : 'in' })),
+      edges: state.edges.map((e) => [e.a.id, e.b.id, e.vol === null ? null : Math.round(e.vol), e.whole ? 1 : 0]), msg, seq };
   };
+  const push = (state) => ctx.push(view(state));
   const route = async (value) => {
     const op = Math.floor(value / 1e10), from = Math.floor(value / 1e5) % 1e5, to = value % 1e5;
     let state = await read();
@@ -417,40 +416,40 @@ async function main(first) {
   };
 
   // one thing at a time: routes in the order they came, and the regular look in between
-  let chain = Promise.resolve();
-  const queue = (job) => (chain = chain.then(job).catch((e) => { console.error(e); return e; }));
-  let newest = 0;
-  const take = (value) => { if (value > 0) queue(() => {
-    if (!isVolume(value)) return route(value);
-    // a dragged bar sends many: skip one that a newer value for the same connection has overtaken
-    if (value === newest || Math.floor(value) !== Math.floor(newest)) return setVolume(value);
-  }).then((e) => {
-    if (e instanceof Error) { msg = 'Falhou: ' + e.message.split('\n')[0].slice(0, 120); seq = Date.now(); } }); };
-  const server = net.createServer((c) => { let s = ''; c.on('data', (d) => { s += d; }); c.on('error', () => {}); c.on('end', () => { c.end(); if (isVolume(Number(s))) newest = Number(s); take(Number(s)); }); });
-  await new Promise((ok, fail) => { server.once('error', fail); server.listen(PIPE, ok); });
-  if (isVolume(first)) newest = first;
-  take(first);
-  // shortcut: SoundVolumeView is polled every 3 s, use Core Audio notifications if that ever shows up in CPU use
-  while (failures < 5 || mixer) { // copies go on without the agent
-    const e = await queue(async () => push(await read()));
-    failures = e instanceof Error ? failures + 1 : 0;
-    await sleep(3000);
-  }
-  process.exit(1); // the agent is gone; the widget starts this again when it is back
-}
-
-const handOver = (value) => new Promise((ok) => {
-  const c = net.connect(PIPE, () => c.end(String(value)));
-  c.on('close', (bad) => ok(!bad)); c.on('error', () => {});
-  c.resume();
-});
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const value = Number(process.argv[2]) || 0;
-  if (!(await handOver(value))) {
-    try { await main(value); } catch (e) {
-      if (e.code !== 'EADDRINUSE') throw e;
-      await handOver(value); // another one started at the same moment
-    }
-  }
+  let chain = Promise.resolve(), newest = 0;
+  const queue = (job) => { const done = chain.then(job); chain = done.catch(() => {}); return done; };
+  return {
+    name: 'audio-flow', title: 'Fluxo de áudio', icon: '🔀', color: '#0d9488',
+    value: { min: 0, max: 80000000000, step: 0.001 }, page: { html: ctx.html },
+    // shortcut: SoundVolumeView is polled every 3 s, use Core Audio notifications if that ever shows up in CPU use
+    every: 3000,
+    read: () => queue(async () => view(await read())),
+    async command(asked) {
+      const value = typeof asked === 'number' ? asked : toValue(await queue(read), asked);
+      if (!(value >= 0 && value < 8e10)) throw new Error('Comando inválido');
+      if (value === 0) return '';
+      if (isVolume(value)) newest = value;
+      const before = seq;
+      try {
+        await queue(() => {
+          if (!isVolume(value)) return route(value);
+          // a dragged bar sends many: skip one that a newer value for the same connection has overtaken
+          if (value === newest || Math.floor(value) !== Math.floor(newest)) return setVolume(value);
+        });
+      } catch (e) { say('Falhou: ' + e.message.split('\n')[0].slice(0, 120)); throw e; }
+      return seq === before ? '' : msg;
+    },
+    busy: () => !!mixer, // copies go on without PhoneBox
+    /** Undoes what would otherwise stay: muted applications and cables, and applications that record from a cable only because of it. */
+    async undo() {
+      tool = findTool();
+      const onCable = new Set(Object.keys(saved.bus));
+      for (const x of saved.off) {
+        const [app, device] = x.split('|');
+        if (device.startsWith('{0.0.1.')) { onCable.add(app); await run(tool, ['/Unmute', device]); } else await run(tool, ['/Unmute', app]);
+      }
+      for (const app of onCable) await run(tool, ['/SetAppDefault', 'DefaultCaptureDevice', 'all', app]);
+      rmSync(file, { force: true });
+    },
+  };
 }

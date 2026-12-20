@@ -1,6 +1,6 @@
 // Copies audio for connections Windows cannot make itself: an application or an input to one more output.
 // Each line on stdin is the whole list wanted, tab-separated: source|render device|gain, the source being p:<process id>
-// or c:<capture device>. It ends with stdin. Built by install.mjs with the compiler that comes with Windows (C# 5).
+// or c:<capture device>. It ends with stdin. Built by build.mjs with the compiler that comes with Windows (C# 5).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -91,7 +91,7 @@ static class Wasapi {
 }
 
 class Link {
-    const int Ahead = Wasapi.Rate / 50, Most = Wasapi.Rate / 12; // frames: 20 ms kept in the output, 83 ms waiting at most
+    const int Ahead = Wasapi.Rate / 50, Most = Wasapi.Rate / 12; // frames: up to 40 ms kept in the output, 83 ms waiting at most
     readonly string source, target;
     public volatile float Gain;
     volatile bool stop;
@@ -145,7 +145,7 @@ class Link {
 static class Mix {
     static readonly System.IO.StreamWriter log = new System.IO.StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true }; // UTF-8
     public static void Say(string s) { lock (log) log.WriteLine(s); }
-    [MTAThread] static void Main() {
+    public static void Run() {
         var links = new Dictionary<string, Link>();
         for (string line; (line = Console.ReadLine()) != null;) {
             var wanted = new HashSet<string>();

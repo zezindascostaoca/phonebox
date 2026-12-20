@@ -1,0 +1,29 @@
+<style>
+body{--c:#2dd4bf}#b{position:relative;box-sizing:border-box;height:100%;padding:clamp(5px,9vh,10px) clamp(8px,6vw,12px);display:flex;justify-content:space-between;align-items:center;white-space:nowrap}
+canvas{position:absolute;left:0;bottom:0;width:100%;height:52%;opacity:.5}
+#l,#t{position:relative;text-shadow:0 1px 6px rgba(0,0,0,.9)}
+.n{font-size:clamp(9px,12vh,11px);letter-spacing:.14em;font-weight:700;color:var(--c)}
+b{font-size:clamp(16px,30vh,40px);font-weight:500;letter-spacing:-.02em}small{font-size:clamp(10px,14vh,15px);color:#8a94a3;margin-left:2px}
+.s{font-size:clamp(9.5px,13vh,13px);color:#8a94a3}#t{text-align:right}
+</style>
+<div id="b"><canvas id="g"></canvas><div id="l"><div id="n" class="n"></div><b id="v">—</b><small>%</small><div class="s">&nbsp;</div></div><div id="t" role="img"><div class="n">&nbsp;</div><b id="d">—</b><small>°C</small><div class="s" id="h">&nbsp;</div></div></div>
+<script>
+(function(){
+var GPU=/*gpu*/false,$=function(i){return document.getElementById(i)},hist=[],asked=-1e9,st=null;
+$('n').textContent=GPU?'GPU':'CPU';if(GPU)document.body.style.setProperty('--c','#84cc16');
+function draw(){var c=$('g'),r=devicePixelRatio||1,w=c.width=c.clientWidth*r,h=c.height=c.clientHeight*r,x=c.getContext('2d'),s=w/89,col=GPU?'#84cc16':'#2dd4bf';
+  if(hist.length<2)return;var x0=w-(hist.length-1)*s,y=function(v){return h-Math.min(v,100)/100*(h-4*r)};
+  x.beginPath();hist.forEach(function(v,i){x.lineTo(x0+i*s,y(v))});x.strokeStyle=col;x.lineWidth=1.5*r;x.stroke();
+  x.lineTo(w,h);x.lineTo(x0,h);var g=x.createLinearGradient(0,0,0,h);g.addColorStop(0,col+'55');g.addColorStop(1,col+'00');x.fillStyle=g;x.fill()}
+function temp(){var pc=st&&st.pc||{},g=pc.gpu||{},p=((phonebox.data.push||{})['temperatura']||{}).data,t=GPU?g.temp:pc.cpuTemp,hot=null;
+  if(!p&&st&&performance.now()-asked>15000){asked=performance.now();phonebox.run('audio-flow',0)}
+  if(!GPU&&t==null&&p)t=p.cpu;
+  if(GPU)hot=g.hotSpot!=null?g.hotSpot:p&&p.gpuHotSpot; // a CPU has no such sensor
+  $('h').textContent=hot==null?'\u00a0':'hotspot '+Math.round(hot)+' °C';$('h').style.color=hot>100?'#ef4444':hot>90?'#f59e0b':'';
+  var none=t==null;$('d').textContent=none?'—':Math.round(t);$('d').style.color=t>85?'#ef4444':t>75?'#f59e0b':'';
+  $('t').setAttribute('aria-label',none?'Temperatura indisponível':'Temperatura '+Math.round(t)+' graus'+(hot==null?'':', hotspot '+Math.round(hot)))}
+phonebox.on('state',function(s){st=s;var pc=s.pc||{},v=GPU?pc.gpu&&pc.gpu.util:pc.cpu;$('v').textContent=v==null?'—':Math.round(v);
+  if(v!=null){hist.push(v);if(hist.length>90)hist.shift()}draw();temp()});
+phonebox.on('push',temp);addEventListener('resize',draw);
+})();
+</script>

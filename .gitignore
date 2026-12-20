@@ -61,6 +61,6 @@ acp-sessions/
 !/.wrongstack/
 !/.wrongstack/project.json
 
-# audio-flow add-on: built on install, and one computer's own connections
-extras/audio-flow/audio-flow-mix.exe
-extras/audio-flow/state.json
+# PhoneBox Extras: the built program, and one computer's own choices
+extras/phonebox-extras/phonebox-extras.exe
+extras/phonebox-extras/dados/

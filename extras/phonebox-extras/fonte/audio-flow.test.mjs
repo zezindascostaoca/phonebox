@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildState, heldFor, nothing, parseListen, parseListens, parseVolume, plan, reorder } from './audio-flow.mjs';
+import { buildState, heldFor, nothing, parseListen, parseListens, parseVolume, plan, reorder, toValue } from './audio-flow.mjs';
 const dev = (id, Direction, Default = '') => ({ Type: 'Device', Name: id, Direction, Default, 'Device Name': id, 'Device State': 'Active', 'Item ID': id });
 const ses = (exe, Direction, d, state = 'Active') => ({ Type: 'Application', Name: exe, Direction, 'Device State': state, 'Item ID': d + '|x', 'Process Path': 'C:\\a\\' + exe, 'Volume Percent': '41.7%' });
 const s = buildState([dev('mic', 'Capture', 'Capture'), dev('fone', 'Render', 'Render'), dev('tv', 'Render'),
@@ -128,3 +128,18 @@ x = look(base, nothing(), { mic: 'fone' }); // an input to a second output
 q = go(x, nothing(), 1, 'mic', 'tv');
 assert.deepEqual([q.calls, look(base, q.next, { mic: 'fone' }).links], [[], ['c:mic|tv|1']]);
 console.log('ok');
+
+// the API's names become the panel's numbers
+{
+  const s = { in: [{ id: 1, name: 'Microphone', sub: 'Fone' }], app: [{ id: 2, name: 'Discord', exe: 'Discord.exe' }],
+    out: [{ id: 3, name: 'Headphones', sub: 'Fone' }, { id: 5, name: 'TV', sub: 'TV' }], more: [{ id: 4, name: 'SPDIF', sub: 'Placa' }] };
+  assert.equal(toValue(s, { acao: 'ligar', de: 'discord', para: 'Fone' }), 1e10 + 2e5 + 3);
+  assert.equal(toValue(s, { acao: 'remover', de: 'fone', para: 'DISCORD.EXE' }), 2e10 + 1e5 + 2);
+  assert.deepEqual(parseVolume(toValue(s, { acao: 'volume', de: 2, para: 'tv', volume: 57 })), { from: 2, to: 5, volume: 57 });
+  assert.equal(toValue(s, { acao: 'comunicacao', de: 'Headphones' }), 5e10 + 3e5 + 2);
+  assert.equal(toValue(s, { acao: 'ativar', de: 'placa' }), 7e10 + 4e5);
+  assert.throws(() => toValue(s, { acao: 'padrao', de: 'fone' }), /mais de um/);
+  assert.throws(() => toValue(s, { acao: 'ligar', de: 'nada', para: 'tv' }), /não encontrado/);
+  assert.throws(() => toValue(s, { acao: 'volume', de: 'discord', para: 'tv', volume: 101 }), /0 a 100/);
+  assert.throws(() => toValue(s, { acao: 'constructor' }), /acao deve ser/);
+}

@@ -13,5 +13,3 @@ export async function change(edit) {
     headers: { 'Content-Type': 'application/json', 'X-Config-Version': r.headers.get('X-Config-Version') } });
   if (!w.ok) throw new Error(`PhoneBox: HTTP ${w.status} ${(await w.text()).slice(0, 300)}`);
 }
-
-export const isOurs = (w) => w.id === 'audio-flow' && w.type === 'html';
