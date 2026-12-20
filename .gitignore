@@ -60,3 +60,7 @@ __pycache__/
 acp-sessions/
 !/.wrongstack/
 !/.wrongstack/project.json
+
+# audio-flow add-on: built on install, and one computer's own connections
+extras/audio-flow/audio-flow-mix.exe
+extras/audio-flow/state.json

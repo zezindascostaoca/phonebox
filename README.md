@@ -218,6 +218,8 @@ Musl Linux (such as Alpine) has no release build. See the [full compatibility ta
 
 The [UMIDIGI BISON extras](extras/umidigi-bison) contain the reversible, no-root tune-up used on the original development phone.
 
+The [audio flow add-on](extras/audio-flow) (Windows, in Portuguese) connects audio inputs, applications and outputs by dragging arrows on the panel.
+
 ## Community add-ons
 
 Add-ons by other people extend PhoneBox: a GNOME top-bar applet, an ESP32 touchscreen, an iPhone app, a homelab
